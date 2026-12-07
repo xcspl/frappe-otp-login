@@ -74,7 +74,7 @@
 					</div>
 				</form>
 				<p class="text-center sign-up-message">
-					<a href="/login">{{ _("Back to password login") }}</a>
+					<a href="/password_login">{{ _("Back to password login") }}</a>
 				</p>
 			</div>
 
@@ -228,9 +228,7 @@ frappe.ready(function() {
 		btn.textContent = '{{ _("Sending...") }}';
 
 		const args = { identifier: identifier };
-		if (selected_channel && selected_channel.name !== 'Email') {
-			args.channel = selected_channel.name;
-		}
+		if (selected_channel) args.channel = selected_channel.name;
 
 		frappe.call({
 			method: 'frappe_otp_login.api.send_otp',

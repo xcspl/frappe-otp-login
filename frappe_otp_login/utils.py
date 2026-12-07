@@ -1,11 +1,11 @@
-import random
+import secrets
 
 import frappe
 from frappe import _
 
 
 def generate_otp() -> str:
-	return str(random.randint(100000, 999999))
+	return f"{secrets.randbelow(900000) + 100000:06d}"
 
 
 def store_otp(identifier: str, otp: str, user: str = "", expiry: int = 300) -> None:
@@ -31,12 +31,25 @@ def delete_stored_otp(identifier: str) -> None:
 	frappe.cache.delete_value(f"otp_login:{identifier}")
 
 
-def check_rate_limit(identifier: str) -> bool:
+def check_rate_limit(identifier: str, ip_address: str | None = None) -> bool:
 	key = frappe.cache.make_key(f"otp_login_rate:{identifier}")
 	count = frappe.cache.incrby(key, 1)
 	if count == 1:
 		frappe.cache.expire(key, 900)
-	return count <= 5
+	if count > 5:
+		return False
+
+	# Limit requests from a single client too, so rotating identifiers cannot
+	# bypass the per-identifier limit.
+	if ip_address:
+		ip_key = frappe.cache.make_key(f"otp_login_ip_rate:{ip_address}")
+		ip_count = frappe.cache.incrby(ip_key, 1)
+		if ip_count == 1:
+			frappe.cache.expire(ip_key, 900)
+			return True
+		return ip_count <= 20
+
+	return True
 
 
 def check_failure_count(identifier: str) -> bool:
@@ -51,13 +64,21 @@ def find_user_by_identifier(identifier: str, user_field: str | None = None) -> s
 	identifier = identifier.strip().lower()
 
 	if user_field:
-		return frappe.db.get_value("User", {user_field: identifier}, "name")
+		fields = [user_field]
+	else:
+		fields = ["email", "username", "phone", "mobile_no"]
 
-	# Fallback: search common fields in order
-	for field in ("email", "username", "phone", "mobile_no"):
-		user = frappe.db.get_value("User", {field: identifier}, "name")
-		if user:
-			return user
+	for field in fields:
+		matches = frappe.get_all(
+			"User",
+			filters={field: identifier, "enabled": 1, "name": ("!=", "Guest")},
+			fields=["name"],
+			limit=2,
+		)
+		if len(matches) == 1:
+			return matches[0].name
+		if len(matches) > 1:
+			return None
 
 	return None
 
@@ -79,7 +100,7 @@ def send_otp_email(email: str, otp: str) -> None:
 	)
 
 
-def send_otp_http(identifier: str, otp: str, channel_name: str | None = None) -> None:
+def send_otp_http(identifier: str, otp: str, channel_name: str | None = None) -> bool:
 	"""Send OTP to all enabled HTTP channels, or a specific one if channel_name is given."""
 	from frappe_otp_login.otp_login.doctype.otp_login_settings.otp_login_settings import (
 		OTPLoginSettings,
@@ -89,16 +110,19 @@ def send_otp_http(identifier: str, otp: str, channel_name: str | None = None) ->
 	if channel_name:
 		channels = [c for c in channels if c.channel_name == channel_name]
 	if not channels:
-		frappe.throw(_("No HTTP channels are enabled in OTP Login Settings."))
+		return False
 
+	sent = False
 	for channel in channels:
 		try:
 			send_http_request(channel, identifier, otp)
+			sent = True
 		except Exception:
 			frappe.log_error(
 				title=f"OTP Login: HTTP channel '{channel.channel_name}' failed",
 				message=frappe.get_traceback(),
 			)
+	return sent
 
 
 def send_http_request(channel, identifier: str, otp: str) -> None:
@@ -134,7 +158,7 @@ def send_http_request(channel, identifier: str, otp: str) -> None:
 	if channel.auth_type == "Bearer":
 		headers["Authorization"] = f"Bearer {channel.get_password('auth_token') or ''}"
 	elif channel.auth_type == "API Key":
-		headers["X-API-Key"] = channel.get_password("auth_token") or ""
+		headers[channel.get("auth_header_name") or "X-API-Key"] = channel.get_password("auth_token") or ""
 	elif channel.auth_type == "Basic":
 		import base64
 		user = channel.auth_username or ""
@@ -155,7 +179,7 @@ def send_http_request(channel, identifier: str, otp: str) -> None:
 			if not p.is_header:
 				params[p.key] = p.value
 		resp = requests.get(url, params=params, headers=headers, timeout=10)
-		resp.raise_for_status()
+		_validate_response(channel, resp)
 
 	elif channel.method == "POST":
 		content_type = channel.content_type or "application/json"
@@ -188,4 +212,21 @@ def send_http_request(channel, identifier: str, otp: str) -> None:
 				json_data["message"] = body
 			resp = requests.post(url, json=json_data, headers=headers, timeout=10)
 
-		resp.raise_for_status()
+		_validate_response(channel, resp)
+
+
+def _validate_response(channel, response) -> None:
+	response.raise_for_status()
+	path = channel.get("response_success_path")
+	if not path:
+		return
+
+	try:
+		value = response.json()
+		for key in path.split("."):
+			value = value[key]
+	except (ValueError, KeyError, TypeError) as exc:
+		raise ValueError("SMS provider response did not contain the configured success field") from exc
+
+	if str(value) != str(channel.get("response_success_value")):
+		raise ValueError("SMS provider did not report success")

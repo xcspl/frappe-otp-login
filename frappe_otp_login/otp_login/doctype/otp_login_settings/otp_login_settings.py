@@ -21,7 +21,22 @@ def _prefixed(fieldname: str) -> str:
 class OTPLoginSettings(Document):
 	def validate(self):
 		self.ensure_user_fields_exist()
-		self.cleanup_orphaned_user_fields()
+		if self.make_otp_default and not (self.enabled and any(c.enabled for c in self.http_channels)):
+			frappe.throw(frappe._("برای پیش‌فرض کردن OTP ابتدا یک کانال ارسال فعال کنید."))
+
+	def on_update(self):
+		website_settings = frappe.get_single("Website Settings")
+		routes = list(website_settings.route_redirects)
+		if self.enabled and self.make_otp_default:
+			conflicts = [r for r in routes if r.source == "/login" and r.target != "/otp_login"]
+			if conflicts:
+				frappe.throw(frappe._("یک تغییر مسیر دیگر برای /login ثبت شده است؛ ابتدا آن را بررسی کنید."))
+			if not any(r.source == "/login" and r.target == "/otp_login" for r in routes):
+				routes.append({"source": "/login", "target": "/otp_login", "redirect_http_status": 302})
+		else:
+			routes = [r for r in routes if not (r.source == "/login" and r.target == "/otp_login")]
+		website_settings.set("route_redirects", routes)
+		website_settings.save(ignore_permissions=True)
 
 	def ensure_user_fields_exist(self):
 		for channel in self.http_channels:
@@ -38,22 +53,6 @@ class OTPLoginSettings(Document):
 				frappe._("Added field '{0}' to User for channel '{1}'").format(pf, channel.channel_name),
 				alert=True,
 			)
-
-	def cleanup_orphaned_user_fields(self):
-		active_prefixed = {_prefixed(c.user_field) for c in self.http_channels if c.user_field}
-		custom_fields = frappe.get_all(
-			"Custom Field",
-			filters={"dt": "User", "fieldname": ("like", PREFIX + "%")},
-			fields=["fieldname"],
-		)
-		for cf in custom_fields:
-			fn = cf.fieldname
-			if fn not in active_prefixed:
-				_delete_user_field(fn)
-				frappe.msgprint(
-					frappe._("Removed field '{0}' from User").format(fn),
-					alert=True,
-				)
 
 	@frappe.whitelist()
 	def fetch_smtp_settings(self):

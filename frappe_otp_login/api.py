@@ -20,20 +20,6 @@ def has_app_permission():
 	return "System Manager" in frappe.get_roles()
 
 
-def _get_or_create_api_keys(user: str):
-	"""Return existing API key/secret for user, or generate a new pair."""
-	api_key = frappe.db.get_value("User", user, "api_key")
-	api_secret = frappe.get_cached_value("User", user, "api_secret")
-	if api_key and api_secret:
-		return api_key, api_secret
-	from frappe.core.doctype.user.user import generate_keys
-	generate_keys(user)
-	frappe.db.commit()
-	api_key = frappe.db.get_value("User", user, "api_key")
-	api_secret = frappe.db.get_value("User", user, "api_secret")
-	return api_key, api_secret
-
-
 @frappe.whitelist(allow_guest=True)
 def get_available_channels():
 	"""Return list of enabled OTP channels for the login page."""
@@ -74,33 +60,39 @@ def get_available_channels():
 def send_otp(identifier: str, channel: str | None = None) -> dict:
 	identifier = identifier.strip().lower()
 
-	if not check_rate_limit(identifier):
+	if not check_rate_limit(identifier, frappe.local.request_ip):
 		frappe.throw(_("Too many OTP requests. Please try again after 15 minutes."))
 
 	settings = frappe.get_single("OTP Login Settings")
+	if not settings.enabled or not channel:
+		return {"message": _("If your details exist, you will receive an OTP.")}
 
 	# Determine which User field to match against
 	from frappe_otp_login.otp_login.doctype.otp_login_settings.otp_login_settings import _prefixed
 
 	user_field = None
-	if channel and channel != "Email":
+	if channel == "Email":
+		if not settings.email_enabled:
+			return {"message": _("If your details exist, you will receive an OTP.")}
+		user_field = settings.email_search_field or "email"
+	else:
 		for c in settings.http_channels:
-			if c.channel_name == channel:
+			if c.enabled and c.channel_name == channel:
 				user_field = _prefixed(c.user_field or "email")
 				break
-	elif channel == "Email" or (not channel and settings.email_enabled):
-		user_field = settings.email_search_field or "email"
+		if not user_field:
+			return {"message": _("If your details exist, you will receive an OTP.")}
 
 	user = find_user_by_identifier(identifier, user_field)
 	if not user:
-		return {"message": "OTP sent"}
+		return {"message": _("If your details exist, you will receive an OTP.")}
 
 	otp = generate_otp()
 	store_otp(identifier, otp, user)
 
 	sent = False
 
-	if channel == "Email" or (not channel and settings.email_enabled):
+	if channel == "Email":
 		user_email = frappe.db.get_value("User", user, "email")
 		if user_email:
 			try:
@@ -109,22 +101,16 @@ def send_otp(identifier: str, channel: str | None = None) -> dict:
 			except Exception:
 				frappe.log_error(title="OTP Login: Email send failed", message=frappe.get_traceback())
 
-	if channel and channel != "Email":
+	else:
 		try:
-			send_otp_http(identifier, otp, channel_name=channel)
-			sent = True
+			sent = send_otp_http(identifier, otp, channel_name=channel)
 		except Exception:
 			frappe.log_error(title="OTP Login: HTTP send failed", message=frappe.get_traceback())
-	elif not channel:
-		try:
-			send_otp_http(identifier, otp)
-		except Exception:
-			pass  # already logged in send_otp_http
 
 	if not sent:
-		frappe.throw(_("No OTP channel is enabled. Please contact the administrator."))
+		delete_stored_otp(identifier)
 
-	return {"message": "OTP sent", "identifier": identifier}
+	return {"message": _("If your details exist, you will receive an OTP.")}
 
 
 @frappe.whitelist(allow_guest=True, methods=["POST"])
@@ -140,29 +126,25 @@ def verify_otp(identifier: str, otp: str) -> dict:
 
 	stored_otp = get_stored_otp(identifier)
 	if not stored_otp:
-		frappe.throw(_("OTP has expired. Please request a new one."))
+		frappe.throw(_("کد ورود نامعتبر یا منقضی شده است. دوباره درخواست کد کنید."))
 
 	if not check_failure_count(identifier):
 		delete_stored_otp(identifier)
-		frappe.throw(_("Too many failed attempts. Please request a new OTP."))
+		frappe.throw(_("کد ورود نامعتبر یا منقضی شده است. دوباره درخواست کد کنید."))
 
 	if stored_otp != otp:
-		frappe.throw(_("Invalid OTP. Please try again."))
+		frappe.throw(_("کد ورود نامعتبر یا منقضی شده است. دوباره درخواست کد کنید."))
 
 	user = get_stored_user(identifier)
 	delete_stored_otp(identifier)
 
-	if not user:
-		frappe.throw(_("User not found."))
+	if not user or not frappe.db.get_value("User", {"name": user, "enabled": 1}, "name"):
+		frappe.throw(_("کد ورود نامعتبر یا منقضی شده است. دوباره درخواست کد کنید."))
 
 	from frappe.auth import LoginManager
 
 	frappe.local.login_manager = LoginManager()
 	frappe.local.login_manager.login_as(user)
-
-	# Mark email as verified — OTP is proof of email ownership
-	if frappe.db.get_value("User", user, "email"):
-		frappe.db.set_value("User", user, "email_verified", 1)
 
 	# Determine redirect: Website Users → portal, System Users → desk
 	user_type = frappe.db.get_value("User", user, "user_type")
@@ -171,13 +153,7 @@ def verify_otp(identifier: str, otp: str) -> dict:
 	else:
 		redirect_to = "/desk"
 
-	# Generate API key/secret for token-based auth
-	api_key, api_secret = _get_or_create_api_keys(user)
-
 	return {
 		"message": "Logged In",
 		"redirect_to": redirect_to,
-		"api_key": api_key,
-		"api_secret": api_secret,
-		"token": f"token {api_key}:{api_secret}",
 	}

@@ -11,6 +11,7 @@ def after_install():
 
 	settings = frappe.get_single("OTP Login Settings")
 	settings.enabled = 1
+	settings.make_otp_default = 0
 	settings.email_enabled = 1
 	settings.email_search_field = "email"
 	settings.resend_cooldown = 30
@@ -59,7 +60,6 @@ def before_uninstall():
 	"""Cleanup before bench uninstall-app removes the app."""
 	clear_otp_redis_keys()
 	delete_desktop_icon()
-	delete_channel_user_fields()
 
 
 def clear_otp_redis_keys():
@@ -77,22 +77,6 @@ def clear_otp_redis_keys():
 				break
 		if deleted:
 			print(f"Cleared {deleted} OTP Redis keys")
-	except Exception:
-		pass
-
-
-def delete_channel_user_fields():
-	"""Remove custom User fields created for HTTP channel identifiers."""
-	try:
-		settings = frappe.get_single("OTP Login Settings")
-		for channel in settings.http_channels:
-			fieldname = channel.user_field
-			if fieldname and fieldname not in (
-				"email", "username", "phone", "mobile_no",
-				"first_name", "last_name", "full_name", "name",
-			):
-				frappe.db.delete("Custom Field", {"dt": "User", "fieldname": fieldname})
-		frappe.db.commit()
 	except Exception:
 		pass
 

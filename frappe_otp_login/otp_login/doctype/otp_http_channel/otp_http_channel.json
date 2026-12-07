@@ -23,10 +23,13 @@
   "message_template",
   "auth_section",
   "auth_type",
+  "auth_header_name",
   "auth_token",
   "column_break_auth",
   "auth_username",
   "auth_password",
+  "response_success_path",
+  "response_success_value",
   "parameters_section",
   "parameters"
  ],
@@ -141,6 +144,13 @@
    "options": "None\nBearer\nBasic\nAPI Key"
   },
   {
+   "depends_on": "eval:doc.auth_type == 'API Key'",
+   "fieldname": "auth_header_name",
+   "fieldtype": "Data",
+   "label": "نام سربرگ کلید API",
+   "description": "برای سرویس‌هایی که نام سربرگ استاندارد X-API-Key را نمی‌پذیرند، مثل apikey."
+  },
+  {
    "depends_on": "eval:['Bearer','API Key'].includes(doc.auth_type)",
    "fieldname": "auth_token",
    "fieldtype": "Password",
@@ -161,6 +171,19 @@
    "fieldname": "auth_password",
    "fieldtype": "Password",
    "label": "Password"
+  },
+  {
+   "fieldname": "response_success_path",
+   "fieldtype": "Data",
+   "label": "مسیر پاسخ موفقیت",
+   "description": "مسیر JSON مانند result؛ در صورت خالی بودن فقط کد HTTP بررسی می‌شود."
+  },
+  {
+   "depends_on": "eval:doc.response_success_path",
+   "fieldname": "response_success_value",
+   "fieldtype": "Data",
+   "label": "مقدار پاسخ موفقیت",
+   "description": "مثلاً success"
   },
   {
    "fieldname": "parameters_section",
