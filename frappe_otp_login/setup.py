@@ -109,6 +109,34 @@ def configure_qasedak_sms():
 	return {"configured": True, "channel": "OTPoffice", "default_login_redirect": False}
 
 
+def send_test_qasedak_sms(user: str) -> dict:
+	"""Send one real OTP to an enabled user's saved mobile number and report only a masked result."""
+	user_doc = frappe.get_doc("User", user)
+	phone = user_doc.mobile_no
+	if not user_doc.enabled or not phone:
+		frappe.throw("کاربر فعال یا شماره موبایل ثبت‌شده پیدا نشد.")
+
+	settings = frappe.get_single("OTP Login Settings")
+	channel = next(
+		(c for c in settings.http_channels if c.channel_name == "OTPoffice" and c.enabled),
+		None,
+	)
+	if not channel:
+		frappe.throw("کانال OTPoffice فعال نیست.")
+
+	from frappe_otp_login.utils import generate_otp, send_http_request, store_otp
+
+	code = generate_otp()
+	store_otp(phone, code, user)
+	try:
+		send_http_request(channel, phone, code)
+	except Exception as exc:
+		frappe.cache.delete_value(f"otp_login:{phone}")
+		raise frappe.ValidationError("درگاه پیامک، ارسال آزمایشی OTP را نپذیرفت.") from exc
+
+	return {"provider_accepted": True, "phone_suffix": phone[-4:]}
+
+
 def before_uninstall():
 	"""Cleanup before bench uninstall-app removes the app."""
 	clear_otp_redis_keys()
