@@ -37,14 +37,14 @@
 <div>
 	<noscript>
 		<div class="text-center my-5">
-			<h4>{{ _("Javascript is disabled on your browser") }}</h4>
+			<h4>جاوااسکریپت مرورگر غیرفعال است</h4>
 		</div>
 	</noscript>
 
 	<section class="for-otp-login">
 		<div class="page-card-head">
 			<img class="app-logo" src="{{ logo }}">
-			<h4>{{ _('Login to {0}').format(app_name or _("Frappe")) }}</h4>
+			<h4>ورود به {{ app_name or "دفترکار شهر فرش" }}</h4>
 		</div>
 
 		<div class="login-content page-card">
@@ -69,12 +69,12 @@
 					</div>
 					<div class="page-card-actions">
 						<button type="submit" class="btn btn-sm btn-primary btn-block" id="btn-send-otp">
-							{{ _("Send OTP") }}
+							ارسال کد ورود
 						</button>
 					</div>
 				</form>
 				<p class="text-center sign-up-message">
-					<a href="/password_login">{{ _("Back to password login") }}</a>
+					<a href="/password_login">ورود با رمز عبور</a>
 				</p>
 			</div>
 
@@ -84,7 +84,7 @@
 					<div class="page-card-body">
 						<p class="text-muted text-center" id="otp-sent-to"></p>
 						<div class="form-group">
-							<label class="form-label sr-only" for="otp-code-input">{{ _("Verification Code") }}</label>
+							<label class="form-label sr-only" for="otp-code-input">کد یک‌بارمصرف</label>
 							<div class="email-field">
 								<input type="text" id="otp-code-input" class="form-control"
 									placeholder="000000" maxlength="6" required inputmode="numeric"
@@ -94,16 +94,16 @@
 					</div>
 					<div class="page-card-actions">
 						<button type="submit" class="btn btn-sm btn-primary btn-block" id="btn-verify-otp">
-							{{ _("Verify") }}
+							تأیید و ورود
 						</button>
 					</div>
 				</form>
 				<p class="resend-otp text-center sign-up-message" id="resend-section">
-					<a href="#" id="btn-resend-otp">{{ _("Resend OTP") }}</a>
+					<a href="#" id="btn-resend-otp">ارسال دوبارهٔ کد</a>
 					<span class="text-muted" id="resend-timer"></span>
 				</p>
 				<p class="text-center sign-up-message">
-					<a href="#" id="btn-back-to-identifier">{{ _("Use a different identifier") }}</a>
+					<a href="#" id="btn-back-to-identifier">تغییر شماره موبایل</a>
 				</p>
 			</div>
 
@@ -213,7 +213,7 @@ frappe.ready(function() {
 		label.textContent = ch.identifier_label || '{{ _("Email, username, or phone number") }}';
 		// Also update placeholder
 		const input = document.getElementById('otp-identifier');
-		input.placeholder = ch.identifier_label || '{{ _("Enter your identifier") }}';
+		input.placeholder = ch.identifier_label || 'شماره موبایل خود را وارد کنید';
 	}
 
 	document.getElementById('form-send-otp').addEventListener('submit', function(e) {
@@ -225,7 +225,7 @@ frappe.ready(function() {
 
 		const btn = document.getElementById('btn-send-otp');
 		btn.disabled = true;
-		btn.textContent = '{{ _("Sending...") }}';
+		btn.textContent = 'در حال ارسال…';
 
 		const args = { identifier: identifier };
 		if (selected_channel) args.channel = selected_channel.name;
@@ -236,17 +236,17 @@ frappe.ready(function() {
 			type: 'POST',
 			callback: function(r) {
 				btn.disabled = false;
-				btn.textContent = '{{ _("Send OTP") }}';
+				btn.textContent = 'ارسال کد ورود';
 
 				if (r.exc) {
-					show_message(r._server_messages || '{{ _("Failed to send OTP") }}', true);
+					show_message(r._server_messages || 'ارسال کد انجام نشد؛ دوباره تلاش کنید.', true);
 					return;
 				}
 
 				current_identifier = identifier;
-				const ch_name = selected_channel ? selected_channel.label : '{{ _("your identifier") }}';
+				const ch_name = selected_channel ? selected_channel.label : 'شماره موبایل';
 				document.getElementById('otp-sent-to').textContent =
-					'{{ _("If your details exist, you will receive an OTP via") }} ' + ch_name + '.';
+					'اگر شمارهٔ ثبت‌شده باشد، کد ورود از طریق ' + ch_name + ' ارسال می‌شود.';
 				show_step('step-verify');
 				document.getElementById('otp-code-input').focus();
 				start_resend_timer();
@@ -263,7 +263,7 @@ frappe.ready(function() {
 
 		const btn = document.getElementById('btn-verify-otp');
 		btn.disabled = true;
-		btn.textContent = '{{ _("Verifying...") }}';
+		btn.textContent = 'در حال بررسی…';
 
 		frappe.call({
 			method: 'frappe_otp_login.api.verify_otp',
@@ -271,10 +271,10 @@ frappe.ready(function() {
 			type: 'POST',
 			callback: function(r) {
 				btn.disabled = false;
-				btn.textContent = '{{ _("Verify") }}';
+				btn.textContent = 'تأیید و ورود';
 
 				if (r.exc) {
-					show_message(r._server_messages || '{{ _("Verification failed") }}', true);
+					show_message(r._server_messages || 'کد واردشده معتبر نیست؛ دوباره تلاش کنید.', true);
 					document.getElementById('otp-code-input').value = '';
 					document.getElementById('otp-code-input').focus();
 					return;
