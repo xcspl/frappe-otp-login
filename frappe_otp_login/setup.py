@@ -137,6 +137,17 @@ def send_test_qasedak_sms(user: str) -> dict:
 	return {"provider_accepted": True, "phone_suffix": phone[-4:]}
 
 
+def enable_otp_default_login() -> dict:
+	"""Make OTP the /login default while retaining the native password form."""
+	settings = frappe.get_single("OTP Login Settings")
+	if not settings.enabled or not any(c.enabled for c in settings.http_channels):
+		frappe.throw("ابتدا یک کانال OTP فعال کنید.")
+
+	settings.make_otp_default = 1
+	settings.save(ignore_permissions=True)
+	return {"default_login": "/otp_login", "password_login": "/password_login"}
+
+
 def before_uninstall():
 	"""Cleanup before bench uninstall-app removes the app."""
 	clear_otp_redis_keys()
