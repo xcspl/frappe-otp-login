@@ -56,6 +56,58 @@ def after_install():
 	frappe.db.commit()
 
 
+def configure_qasedak_sms():
+	"""Configure OTPoffice from the already-saved SMS Settings without exposing its API key."""
+	sms_settings = frappe.get_doc("SMS Settings", "SMS Settings")
+	if sms_settings.sms_gateway_url != "https://api.smsapp.ir/v2/send/verify":
+		frappe.throw("درگاه ذخیره‌شده با درگاه پیامک OTPoffice مطابقت ندارد؛ تنظیمات تغییری نکرد.")
+
+	api_key = next(
+		(
+			parameter.value
+			for parameter in sms_settings.parameters
+			if parameter.parameter.lower() == "apikey" and parameter.header
+		),
+		None,
+	)
+	if not api_key:
+		frappe.throw("سربرگ apikey در تنظیمات SMS پیدا نشد؛ تنظیمات تغییری نکرد.")
+
+	settings = frappe.get_single("OTP Login Settings")
+	settings.enabled = 1
+	settings.email_enabled = 0
+	channel = next((c for c in settings.http_channels if c.channel_name == "OTPoffice"), None)
+	if not channel:
+		channel = settings.append("http_channels", {})
+	channel.channel_name = "OTPoffice"
+	channel.enabled = 1
+	channel.identifier_label = "شماره موبایل"
+	channel.user_field = "mobile_no"
+	channel.method = "POST"
+	channel.url = sms_settings.sms_gateway_url
+	channel.identifier_placement = "POST Parameter"
+	channel.recipient_param = sms_settings.receiver_parameter or "receptor"
+	channel.content_type = "application/x-www-form-urlencoded"
+	channel.otp_param = sms_settings.message_parameter or "param1"
+	channel.auth_type = "API Key"
+	channel.auth_header_name = "apikey"
+	channel.auth_token = api_key
+	channel.message_template = "{{ otp }}"
+	channel.response_success_path = "result"
+	channel.response_success_value = "success"
+	channel.set("parameters", [])
+	for key, value, is_header in (
+		("Accept", "application/json", 1),
+		("Content-Type", "application/x-www-form-urlencoded", 1),
+		("type", "1", 0),
+		("template", "OTPoffice", 0),
+	):
+		channel.append("parameters", {"key": key, "value": value, "is_header": is_header})
+
+	settings.save(ignore_permissions=True)
+	return {"configured": True, "channel": "OTPoffice", "default_login_redirect": False}
+
+
 def before_uninstall():
 	"""Cleanup before bench uninstall-app removes the app."""
 	clear_otp_redis_keys()
