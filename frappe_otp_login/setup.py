@@ -49,9 +49,16 @@ def after_install():
 
 	settings.save(ignore_permissions=True)
 
-	# Fix Desktop Icon type (Frappe sometimes sets it to NULL)
-	for icon in frappe.get_all("Desktop Icon", filters={"app": "frappe_otp_login", "type": ("is", "not set")}):
-		frappe.db.set_value("Desktop Icon", icon.name, "type", "App")
+	# Frappe 17 renamed Desktop Icon.type to icon_type.
+	icon_meta = frappe.get_meta("Desktop Icon")
+	icon_type_field = "icon_type" if icon_meta.has_field("icon_type") else "type"
+	if icon_meta.has_field(icon_type_field):
+		for icon in frappe.get_all(
+			"Desktop Icon",
+			filters={"app": "frappe_otp_login", icon_type_field: ("is", "not set")},
+			fields=["name"],
+		):
+			frappe.db.set_value("Desktop Icon", icon.name, icon_type_field, "App")
 
 	frappe.db.commit()
 
