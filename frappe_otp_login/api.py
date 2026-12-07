@@ -48,7 +48,7 @@ def get_available_channels():
 			channels.append({
 				"type": "http",
 				"name": c.channel_name,
-				"label": c.channel_name,
+				"label": "پیامک" if c.channel_name == "OTPoffice" else c.channel_name,
 				"identifier_label": c.identifier_label or "Identifier",
 				"user_field": c.user_field or "email",
 			})
@@ -61,7 +61,7 @@ def send_otp(identifier: str, channel: str | None = None) -> dict:
 	identifier = identifier.strip().lower()
 
 	if not check_rate_limit(identifier, frappe.local.request_ip):
-		frappe.throw(_("Too many OTP requests. Please try again after 15 minutes."))
+		frappe.throw(_("درخواست‌های زیادی ثبت شده است. ۱۵ دقیقه دیگر دوباره تلاش کنید."))
 
 	settings = frappe.get_single("OTP Login Settings")
 	if not settings.enabled or not channel:

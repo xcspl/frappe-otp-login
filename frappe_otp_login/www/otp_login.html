@@ -44,7 +44,7 @@
 	<section class="for-otp-login">
 		<div class="page-card-head">
 			<img class="app-logo" src="{{ logo }}">
-			<h4>ورود به {{ app_name or "دفترکار شهر فرش" }}</h4>
+			<h4>ورود به دفترکار شهر فرش</h4>
 		</div>
 
 		<div class="login-content page-card">
@@ -54,16 +54,16 @@
 					<div class="page-card-body">
 						<div class="form-group">
 							<label class="form-label" for="otp-identifier" id="identifier-label">
-								{{ _("Email, username, or phone number") }}
+								شماره موبایل
 							</label>
 							<div class="email-field">
 								<input type="text" id="otp-identifier" class="form-control"
-									placeholder="{{ _('Enter your identifier') }}"
+									placeholder="شماره موبایل خود را وارد کنید"
 									required autofocus autocomplete="username">
 							</div>
 						</div>
 						<div id="channel-picker" style="display:none;">
-							<label class="form-label">{{ _("How should we send the OTP?") }}</label>
+							<label class="form-label">کد ورود را چگونه دریافت می‌کنید؟</label>
 							<div id="channel-options"></div>
 						</div>
 					</div>
@@ -210,7 +210,7 @@ frappe.ready(function() {
 
 	function update_identifier_label(ch) {
 		const label = document.getElementById('identifier-label');
-		label.textContent = ch.identifier_label || '{{ _("Email, username, or phone number") }}';
+		label.textContent = ch.identifier_label || 'شماره موبایل';
 		// Also update placeholder
 		const input = document.getElementById('otp-identifier');
 		input.placeholder = ch.identifier_label || 'شماره موبایل خود را وارد کنید';
