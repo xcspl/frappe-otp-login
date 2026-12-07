@@ -21,6 +21,7 @@
   "otp_param",
   "column_break_req",
   "message_template",
+  "static_params",
   "auth_section",
   "auth_type",
   "auth_header_name",
@@ -131,6 +132,12 @@
    "fieldtype": "Small Text",
    "label": "Message Template",
    "description": "Jinja template. Available variables: {{ otp }}, {{ identifier }}, {{ site_name }}"
+  },
+  {
+   "fieldname": "static_params",
+   "fieldtype": "Small Text",
+   "label": "فیلدهای ثابت فرم (JSON)",
+   "description": "برای نمونه {\"type\":\"1\",\"template\":\"OTPoffice\"}."
   },
   {
    "fieldname": "auth_section",

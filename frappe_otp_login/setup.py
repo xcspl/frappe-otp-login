@@ -100,16 +100,10 @@ def configure_qasedak_sms():
 	channel.auth_header_name = "apikey"
 	channel.auth_token = api_key
 	channel.message_template = "{{ otp }}"
+	channel.static_params = '{"type":"1","template":"OTPoffice"}'
 	channel.response_success_path = "result"
 	channel.response_success_value = "success"
 	channel.set("parameters", [])
-	for key, value, is_header in (
-		("Accept", "application/json", 1),
-		("Content-Type", "application/x-www-form-urlencoded", 1),
-		("type", "1", 0),
-		("template", "OTPoffice", 0),
-	):
-		channel.append("parameters", {"key": key, "value": value, "is_header": is_header})
 
 	settings.save(ignore_permissions=True)
 	return {"configured": True, "channel": "OTPoffice", "default_login_redirect": False}

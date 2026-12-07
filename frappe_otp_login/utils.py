@@ -1,3 +1,4 @@
+import json
 import secrets
 
 import frappe
@@ -169,6 +170,12 @@ def send_http_request(channel, identifier: str, otp: str) -> None:
 	add_identifier = placement in ("Query Parameter", "POST Parameter")
 	identifier_key = channel.recipient_param or "recipient"
 	otp_key = channel.otp_param or "otp"
+	try:
+		static_params = json.loads(channel.get("static_params") or "{}")
+		if not isinstance(static_params, dict):
+			raise ValueError
+	except (TypeError, ValueError) as exc:
+		raise ValueError("Static request parameters must be a JSON object") from exc
 
 	if channel.method == "GET":
 		params = {}
@@ -178,6 +185,7 @@ def send_http_request(channel, identifier: str, otp: str) -> None:
 		for p in (channel.get("parameters") or []):
 			if not p.is_header:
 				params[p.key] = p.value
+		params.update(static_params)
 		resp = requests.get(url, params=params, headers=headers, timeout=10)
 		_validate_response(channel, resp)
 
@@ -197,6 +205,7 @@ def send_http_request(channel, identifier: str, otp: str) -> None:
 			for p in (channel.get("parameters") or []):
 				if not p.is_header:
 					form_data[p.key] = p.value
+			form_data.update(static_params)
 			resp = requests.post(url, data=form_data, headers=headers, timeout=10)
 
 		else:  # application/json
@@ -208,6 +217,7 @@ def send_http_request(channel, identifier: str, otp: str) -> None:
 			for p in (channel.get("parameters") or []):
 				if not p.is_header:
 					json_data[p.key] = p.value
+			json_data.update(static_params)
 			if channel.message_template:
 				json_data["message"] = body
 			resp = requests.post(url, json=json_data, headers=headers, timeout=10)
