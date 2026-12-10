@@ -5,6 +5,7 @@
  "engine": "InnoDB",
  "field_order": [
   "enabled",
+  "make_otp_default",
   "resend_cooldown",
   "disable_rate_limit",
   "email_enabled",
@@ -23,7 +24,14 @@
    "default": "1",
    "fieldname": "enabled",
    "fieldtype": "Check",
-   "label": "Enable OTP Login"
+   "label": "فعال‌سازی ورود با کد یک‌بارمصرف"
+  },
+  {
+   "default": "0",
+   "fieldname": "make_otp_default",
+   "fieldtype": "Check",
+   "label": "قرار دادن ورود با کد به‌عنوان روش پیش‌فرض",
+   "description": "پس از تنظیم کانال ارسال، صفحه ورود پیش‌فرض به OTP هدایت می‌شود؛ ورود با رمز در /password_login باقی می‌ماند."
   },
   {
    "default": "30",

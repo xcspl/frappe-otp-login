@@ -11,6 +11,7 @@ def after_install():
 
 	settings = frappe.get_single("OTP Login Settings")
 	settings.enabled = 1
+	settings.make_otp_default = 0
 	settings.email_enabled = 1
 	settings.email_search_field = "email"
 	settings.resend_cooldown = 30
@@ -48,18 +49,109 @@ def after_install():
 
 	settings.save(ignore_permissions=True)
 
-	# Fix Desktop Icon type (Frappe sometimes sets it to NULL)
-	for icon in frappe.get_all("Desktop Icon", filters={"app": "frappe_otp_login", "type": ("is", "not set")}):
-		frappe.db.set_value("Desktop Icon", icon.name, "type", "App")
+	# Frappe 17 renamed Desktop Icon.type to icon_type.
+	icon_meta = frappe.get_meta("Desktop Icon")
+	icon_type_field = "icon_type" if icon_meta.has_field("icon_type") else "type"
+	if icon_meta.has_field(icon_type_field):
+		for icon in frappe.get_all(
+			"Desktop Icon",
+			filters={"app": "frappe_otp_login", icon_type_field: ("is", "not set")},
+			fields=["name"],
+		):
+			frappe.db.set_value("Desktop Icon", icon.name, icon_type_field, "App")
 
 	frappe.db.commit()
+
+
+def configure_qasedak_sms():
+	"""Configure OTPoffice from the already-saved SMS Settings without exposing its API key."""
+	sms_settings = frappe.get_doc("SMS Settings", "SMS Settings")
+	if sms_settings.sms_gateway_url != "https://api.smsapp.ir/v2/send/verify":
+		frappe.throw("درگاه ذخیره‌شده با درگاه پیامک OTPoffice مطابقت ندارد؛ تنظیمات تغییری نکرد.")
+
+	api_key = next(
+		(
+			parameter.value
+			for parameter in sms_settings.parameters
+			if parameter.parameter.lower() == "apikey" and parameter.header
+		),
+		None,
+	)
+	if not api_key:
+		frappe.throw("سربرگ apikey در تنظیمات SMS پیدا نشد؛ تنظیمات تغییری نکرد.")
+
+	settings = frappe.get_single("OTP Login Settings")
+	settings.enabled = 1
+	settings.email_enabled = 0
+	channel = next((c for c in settings.http_channels if c.channel_name == "OTPoffice"), None)
+	if not channel:
+		channel = settings.append("http_channels", {})
+	channel.channel_name = "OTPoffice"
+	channel.enabled = 1
+	channel.identifier_label = "شماره موبایل"
+	channel.user_field = "mobile_no"
+	channel.method = "POST"
+	channel.url = sms_settings.sms_gateway_url
+	channel.identifier_placement = "POST Parameter"
+	channel.recipient_param = sms_settings.receiver_parameter or "receptor"
+	channel.content_type = "application/x-www-form-urlencoded"
+	channel.otp_param = sms_settings.message_parameter or "param1"
+	channel.auth_type = "API Key"
+	channel.auth_header_name = "apikey"
+	channel.auth_token = api_key
+	channel.message_template = "{{ otp }}"
+	channel.static_params = '{"type":"1","template":"OTPoffice"}'
+	channel.response_success_path = "result"
+	channel.response_success_value = "success"
+	channel.set("parameters", [])
+
+	settings.save(ignore_permissions=True)
+	return {"configured": True, "channel": "OTPoffice", "default_login_redirect": False}
+
+
+def send_test_qasedak_sms(user: str) -> dict:
+	"""Send one real OTP to an enabled user's saved mobile number and report only a masked result."""
+	user_doc = frappe.get_doc("User", user)
+	phone = user_doc.mobile_no
+	if not user_doc.enabled or not phone:
+		frappe.throw("کاربر فعال یا شماره موبایل ثبت‌شده پیدا نشد.")
+
+	settings = frappe.get_single("OTP Login Settings")
+	channel = next(
+		(c for c in settings.http_channels if c.channel_name == "OTPoffice" and c.enabled),
+		None,
+	)
+	if not channel:
+		frappe.throw("کانال OTPoffice فعال نیست.")
+
+	from frappe_otp_login.utils import generate_otp, send_http_request, store_otp
+
+	code = generate_otp()
+	store_otp(phone, code, user)
+	try:
+		send_http_request(channel, phone, code)
+	except Exception as exc:
+		frappe.cache.delete_value(f"otp_login:{phone}")
+		raise frappe.ValidationError("درگاه پیامک، ارسال آزمایشی OTP را نپذیرفت.") from exc
+
+	return {"provider_accepted": True, "phone_suffix": phone[-4:]}
+
+
+def enable_otp_default_login() -> dict:
+	"""Make OTP the /login default while retaining the native password form."""
+	settings = frappe.get_single("OTP Login Settings")
+	if not settings.enabled or not any(c.enabled for c in settings.http_channels):
+		frappe.throw("ابتدا یک کانال OTP فعال کنید.")
+
+	settings.make_otp_default = 1
+	settings.save(ignore_permissions=True)
+	return {"default_login": "/otp_login", "password_login": "/password_login"}
 
 
 def before_uninstall():
 	"""Cleanup before bench uninstall-app removes the app."""
 	clear_otp_redis_keys()
 	delete_desktop_icon()
-	delete_channel_user_fields()
 
 
 def clear_otp_redis_keys():
@@ -77,22 +169,6 @@ def clear_otp_redis_keys():
 				break
 		if deleted:
 			print(f"Cleared {deleted} OTP Redis keys")
-	except Exception:
-		pass
-
-
-def delete_channel_user_fields():
-	"""Remove custom User fields created for HTTP channel identifiers."""
-	try:
-		settings = frappe.get_single("OTP Login Settings")
-		for channel in settings.http_channels:
-			fieldname = channel.user_field
-			if fieldname and fieldname not in (
-				"email", "username", "phone", "mobile_no",
-				"first_name", "last_name", "full_name", "name",
-			):
-				frappe.db.delete("Custom Field", {"dt": "User", "fieldname": fieldname})
-		frappe.db.commit()
 	except Exception:
 		pass
 

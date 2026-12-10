@@ -1,5 +1,13 @@
 # Frappe OTP Login
 
+## Shahin/City Carpet fork
+
+This fork targets Frappe 17 and adds a Persian SMS OTP setup for the `OTPoffice`
+template, while keeping password login at `/password_login`. The `/login` redirect
+is opt-in and is added only after an enabled OTP channel is configured. API
+credentials are never returned to the browser. Review the changes in this fork
+before using it in production; the upstream project targets Frappe 16.
+
 Passwordless OTP login for [Frappe Framework](https://frappe.io/framework) v16+.
 
 Users log in with just their email, username, or phone number + a one-time verification code. No password required. This is not 2FA — it replaces password-based authentication entirely.
